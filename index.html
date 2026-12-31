@@ -1503,7 +1503,6 @@
     <div class="loader-inner">
       <div class="loader-emoji">🎂</div>
       <div class="loader-title">ÖZEL BİR GÜN</div>
-      <div class="loader-text" id="loaderText">Hazırlanıyor...</div>
       <div class="loader-bar">
         <div class="loader-fill" id="loaderFill"></div>
       </div>
@@ -1917,16 +1916,21 @@
     const loader = $("#loader");
     const loaderFill = $("#loaderFill");
     const loaderPercent = $("#loaderPercent");
-    const loaderText = $("#loaderText");
+function updateLoader() {
+  if (loaderDone) return;
+  progress += rand(0.8, 3.2);
+  if (progress >= 100) progress = 100;
 
-    const loaderMessages = [
-      "Hazırlanıyor...",
-      "Sürprizler sarılıyor...",
-      "Mumlar yakılıyor...",
-      "Konfetiler hazırlanıyor...",
-      "Balonlar şişiriliyor...",
-      "Neredeyse hazır..."
-    ];
+  loaderFill.style.width = progress + "%";
+  loaderPercent.textContent = Math.floor(progress) + "%";
+
+  if (progress >= 100) {
+    loaderDone = true;
+    setTimeout(finishLoading, 650);
+  } else {
+    setTimeout(updateLoader, rand(70, 160));
+  }
+}
 
     let progress = 0;
     let loaderDone = false;
@@ -1951,11 +1955,15 @@
     }
 
     function finishLoading() {
-      loader.classList.add("hidden");
-      document.body.classList.remove("no-scroll");
-      document.body.classList.add("loaded");
-      setTimeout(startAllEffects, 300);
-    }
+  loader.classList.add("hidden");
+  document.body.classList.remove("no-scroll");
+  document.body.classList.add("loaded");
+
+  setTimeout(() => {
+    startAllEffects();
+    setTimeout(() => startMusic(), 350);
+  }, 300);
+}
 
     window.addEventListener("load", () => {
       setTimeout(updateLoader, 300);
@@ -2532,12 +2540,15 @@
     }
 
     /* =======================================================
-       11. MÜZİK — mp3 varsa onu çalar, yoksa sentez melodi
+       11. MÜZİK — sayfa açılınca otomatik başlar
+       (tarayıcı engellerse ilk dokunuş/kaydırmada başlar)
        ======================================================= */
     const bgMusic = $("#bgMusic");
+    const musicBtn = $("#musicBtn");
     let audioCtx = null;
     let musicPlaying = false;
     let musicTimeouts = [];
+    let firstInteractionArmed = false;
 
     const NOTE = {
       G4: 392.0, A4: 440.0, B4: 493.88,
@@ -2545,13 +2556,23 @@
       F5: 698.46, G5: 783.99
     };
 
-    // Yedek melodi: İyi ki doğdun
     const melody = [
       ["G4", 0.5], ["G4", 0.5], ["A4", 1.0], ["G4", 1.0], ["C5", 1.0], ["B4", 2.0],
       ["G4", 0.5], ["G4", 0.5], ["A4", 1.0], ["G4", 1.0], ["D5", 1.0], ["C5", 2.0],
       ["G4", 0.5], ["G4", 0.5], ["G5", 1.0], ["E5", 1.0], ["C5", 1.0], ["D5", 1.0], ["C5", 2.0],
       ["F5", 0.5], ["F5", 0.5], ["E5", 1.0], ["C5", 1.0], ["D5", 1.0], ["C5", 2.0]
     ];
+
+    function updateMusicUI() {
+      if (!musicBtn) return;
+      if (musicPlaying) {
+        musicBtn.classList.add("playing");
+        musicBtn.textContent = "🎶";
+      } else {
+        musicBtn.classList.remove("playing");
+        musicBtn.textContent = "🎵";
+      }
+    }
 
     function playNote(freq, startTime, duration) {
       const osc = audioCtx.createOscillator();
@@ -2604,71 +2625,82 @@
         bgMusic.currentTime = 0;
       }
       stopSynth();
+      updateMusicUI();
     }
 
-    function setupMusicButton() {
-      const btn = $("#musicBtn");
-      if (!btn) return;
+    async function startMusic({ fromUser = false } = {}) {
+      if (musicPlaying) return true;
 
-      btn.addEventListener("click", async () => {
-        if (musicPlaying) {
-          stopMusic();
-          btn.classList.remove("playing");
-          btn.textContent = "🎵";
+      // 1) Önce muzik.mp3 varsa onu çal
+      if (bgMusic) {
+        try {
+          bgMusic.volume = 0.85;
+          await bgMusic.play();
+          musicPlaying = true;
+          updateMusicUI();
+          return true;
+        } catch (err) {
+          // mp3 yok veya tarayıcı otomatik çalmayı engelledi
+        }
+      }
+
+      // 2) Sentezlenmiş "İyi ki doğdun" melodisi
+      try {
+        if (!audioCtx) {
+          audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        if (audioCtx.state === "suspended") await audioCtx.resume();
+
+        if (audioCtx.state === "running") {
+          musicPlaying = true;
+          playHappyBirthday();
+          updateMusicUI();
+          return true;
+        }
+      } catch (err) {}
+
+      // 3) Hâlâ başlamadıysa ilk etkileşimi bekle
+      if (!fromUser) armFirstInteractionMusic();
+      return false;
+    }
+
+    function armFirstInteractionMusic() {
+      if (firstInteractionArmed || musicPlaying) return;
+      firstInteractionArmed = true;
+
+      const handler = (e) => {
+        document.removeEventListener("pointerdown", handler);
+        document.removeEventListener("touchstart", handler);
+        document.removeEventListener("keydown", handler);
+        document.removeEventListener("scroll", handler, true);
+        firstInteractionArmed = false;
+
+        const target = e.target;
+        if (target && target.closest && target.closest("#musicBtn")) {
+          // Butona tıklanıyorsa click handler başlatacak
           return;
         }
 
-        // 1) Önce mp3 dosyasını dene
-        if (bgMusic) {
-          try {
-            bgMusic.volume = 0.85;
-            await bgMusic.play();
-            musicPlaying = true;
-            btn.classList.add("playing");
-            btn.textContent = "🎶";
-            return;
-          } catch (err) {
-            console.warn("muzik.mp3 bulunamadı/desteklenmiyor, sentez melodi çalınıyor.");
-          }
-        }
+        if (!musicPlaying) startMusic({ fromUser: true });
+      };
 
-        // 2) Dosya yoksa sentezlenmiş melodi
-        musicPlaying = true;
-        playHappyBirthday();
-        btn.classList.add("playing");
-        btn.textContent = "🎶";
+      document.addEventListener("pointerdown", handler, { once: true });
+      document.addEventListener("touchstart", handler, { once: true });
+      document.addEventListener("keydown", handler, { once: true });
+      document.addEventListener("scroll", handler, { once: true, capture: true });
+    }
+
+    function setupMusicButton() {
+      if (!musicBtn) return;
+
+      musicBtn.addEventListener("click", () => {
+        if (musicPlaying) {
+          stopMusic();
+        } else {
+          startMusic({ fromUser: true });
+        }
       });
     }
-
-    /* =======================================================
-       12. BAŞLAT
-       ======================================================= */
-    function startAllEffects() {
-      createStars(150);
-      startShootingStars();
-      startBalloons();
-      startConfetti();
-      startFireworks();
-      setupPhotoFrames();
-      setupCake();
-      setupGifts();
-      setupFlipCards();
-      setupCursorTrail();
-      setupReveal();
-      setupCounters();
-      setupTypewriterTrigger();
-      setupButtons();
-      setupMusicButton();
-
-      setTimeout(() => confettiRain(120), 500);
-      setTimeout(() => {
-        const w = window.innerWidth;
-        const h = window.innerHeight;
-        fireworkBurst(w * 0.3, h * 0.25, 90);
-        fireworkBurst(w * 0.7, h * 0.2, 90);
-      }, 900);
-    }
-
     window.addEventListener("resize", resizeCanvases);
     resizeCanvases();
   </script>
