@@ -1844,8 +1844,8 @@
     </div>
   </div>
 
-  <!-- MÜZİK -->
-  <audio id="bgMusic" src="muzik.mp3" loop preload="auto"></audio>
+  <!-- MÜZİK (preload="metadata" → sayfayı bloklamaz) -->
+  <audio id="bgMusic" src="muzik.mp3" loop preload="metadata"></audio>
   <button class="music-btn" id="musicBtn" aria-label="Müzik çal">🎵</button>
 
   <!-- CANVASLAR -->
@@ -1870,7 +1870,10 @@
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     /* =======================================================
-       1. YÜKLEME SİMÜLASYONU (yazı yok)
+       1. YÜKLEME SİMÜLASYONU
+       - window.load beklemez (mp3 büyük olsa da anında başlar)
+       - ~3 saniyede dolar
+       - 12 sn güvenlik zaman aşımı
        ======================================================= */
     const loader = $("#loader");
     const loaderFill = $("#loaderFill");
@@ -1878,11 +1881,12 @@
 
     let progress = 0;
     let loaderDone = false;
+    let loaderFinished = false;
 
     function updateLoader() {
       if (loaderDone) return;
 
-      progress += rand(0.8, 3.2);
+      progress += rand(1.5, 4.5);
       if (progress >= 100) progress = 100;
 
       loaderFill.style.width = progress + "%";
@@ -1892,11 +1896,15 @@
         loaderDone = true;
         setTimeout(finishLoading, 650);
       } else {
-        setTimeout(updateLoader, rand(70, 160));
+        setTimeout(updateLoader, rand(50, 120));
       }
     }
 
     function finishLoading() {
+      if (loaderFinished) return;
+      loaderFinished = true;
+      loaderDone = true;
+
       loader.classList.add("hidden");
       document.body.classList.remove("no-scroll");
       document.body.classList.add("loaded");
@@ -1908,9 +1916,17 @@
       }, 300);
     }
 
-    window.addEventListener("load", () => {
-      setTimeout(updateLoader, 300);
-    });
+    // Script sayfanın sonunda → DOM hazır. window.load'u beklemiyoruz.
+    setTimeout(updateLoader, 300);
+
+    // Güvenlik: herhangi bir sebeple takılırsa 12 saniyede zorla aç
+    setTimeout(() => {
+      if (!loaderFinished) {
+        loaderFill.style.width = "100%";
+        loaderPercent.textContent = "100%";
+        finishLoading();
+      }
+    }, 12000);
 
     /* =======================================================
        2. YILDIZ & METEOR & BALON
@@ -2593,7 +2609,6 @@
           audioCtx = new (window.AudioContext || window.webkitAudioContext)();
         }
         if (audioCtx.state === "suspended") {
-          // resume() engellenirse sonsuza kadar beklemesin
           await Promise.race([
             audioCtx.resume(),
             new Promise((res) => setTimeout(res, 150))
@@ -2626,7 +2641,7 @@
 
         const target = e.target;
         if (target && target.closest && target.closest("#musicBtn")) {
-          return; // buton kendi handler'ıyla başlatacak
+          return;
         }
 
         if (!musicPlaying) startMusic({ fromUser: true });
